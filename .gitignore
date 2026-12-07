@@ -10,3 +10,6 @@ temp/
 tesis.py
 epfl_gims08.tar.gz
 datasets/*.tar.gz
+# Tesis III
+*.zip
+baseline_tesis2/evidencias_tesis2/

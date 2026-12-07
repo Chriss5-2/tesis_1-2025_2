@@ -1,102 +1,138 @@
 """
-Configuración de parámetros para la reconstrucción 3D.
-Modifica estos valores según tus necesidades sin editar reconstruction_3d_main.py
+Configuración del pipeline de reconstrucción 3D (Tesis III).
+
+Todos los parámetros que usa reconstruction_3d_main.py están aquí, para poder
+ajustarlos sin tocar el código. Cada parámetro indica qué problema resuelve.
 """
 
 # ============================================================================
-# PARÁMETROS DE ALGORITMO
+# 1. EXTRACCIÓN DE CARACTERÍSTICAS (SIFT)
 # ============================================================================
 
-# Ángulo mínimo de rotación requerido entre dos imágenes (en grados)
-# - Valores bajos (5-8°): Más pares procesados, pero más ruidoso
-# - Valores altos (15-20°): Menos pares, pero más robusto
-# - Recomendado: 12° (balance)
-ANGULO_MINIMO = 5.0
+# contrastThreshold: umbral de contraste de SIFT (OpenCV por defecto = 0.04).
+# Un valor menor retiene keypoints en zonas de poco contraste (pintura lisa).
+SIFT_CONTRAST_THRESHOLD = 0.02
 
-# Ratio de Lowe para filtrado de matches
-# - 0.70: Más estricto, menos matches pero de mejor calidad
-# - 0.75: Estándar
-# - 0.80: Más permisivo
-LOWE_RATIO = 0.70
+# edgeThreshold: umbral de "borde" de SIFT (OpenCV por defecto = 10).
+# Un valor mayor deja pasar más puntos sobre contornos alargados.
+SIFT_EDGE_THRESHOLD = 15
 
-# Umbral de RANSAC para matriz esencial (en píxeles)
-# - Valores bajos (0.5): Más estricto
-# - Valores altos (2.0): Más permisivo
-RANSAC_THRESHOLD = 1.0
+# Número máximo de keypoints por imagen (0 = sin límite).
+SIFT_NFEATURES = 0
 
-# Probabilidad para RANSAC
-# - 0.999: Muy conservador (por defecto, recomendado)
-# - 0.95: Menos conservador
-RANSAC_PROB = 0.999
+# RootSIFT (Arandjelovic & Zisserman, 2012): normalización L1 + raíz cuadrada
+# del descriptor. Mejora el matching sin costo adicional.
+USAR_ROOTSIFT = True
 
 # ============================================================================
-# FILTROS DE OUTLIERS (en escala relativa a tamaño de imagen)
+# 2. MATCHING Y VERIFICACIÓN GEOMÉTRICA
 # ============================================================================
 
-# Límites de coordenada X (lateral)
-# Puntos fuera de esto se descartan: |X| < width * FILTER_X_SCALE
-FILTER_X_SCALE = 2.0
+# Ratio test de Lowe.
+LOWE_RATIO = 0.75
 
-# Límites de coordenada Y (altura)
-# Puntos fuera de esto se descartan: |Y| < height * FILTER_Y_SCALE
-FILTER_Y_SCALE = 2.0
+# Cada imagen se empareja con las VENTANA_MATCHING imágenes siguientes
+# (no solo con la inmediata). Esto permite tracks largos (un mismo punto
+# visto en muchas fotos), que es lo que necesita PnP.
+VENTANA_MATCHING = 6
 
-# Límites de coordenada Z (profundidad)
-# Puntos fuera de esto se descartan: 0 < Z < width * FILTER_Z_SCALE
-FILTER_Z_SCALE = 5.0
+# Detección de cierre de lazo: las últimas VENTANA_CIERRE imágenes se
+# emparejan contra las primeras VENTANA_CIERRE. Solo se aceptan los pares
+# que pasan la verificación geométrica.
+VENTANA_CIERRE = 15
+
+# Umbral (px) de RANSAC para la matriz fundamental en la verificación.
+RANSAC_F_UMBRAL = 1.5
+
+# Mínimo de inliers para aceptar un par de imágenes como "conectado".
+MIN_INLIERS_PAR = 15
 
 # ============================================================================
-# PARÁMETROS DE VISUALIZACIÓN
+# 3. FILTRO DE PUNTOS ESTÁTICOS (fondo dentro del bbox)
 # ============================================================================
 
-# Tamaño de figura 3D (ancho, alto) en pulgadas
-FIG_SIZE = (14, 10)
+# La cámara del dataset está fija y el auto gira sobre una plataforma.
+# Un keypoint que aparece en la MISMA posición en una imagen lejana
+# (SALTO_ESTATICO fotos después) pertenece al fondo/piso, no al auto.
+FILTRAR_ESTATICOS = True
+SALTO_ESTATICO = 5
+UMBRAL_ESTATICO_PX = 1.5
 
-# DPI para guardar imagen
-DPI = 300
+# ============================================================================
+# 4. RECONSTRUCCIÓN INCREMENTAL (Matriz Esencial -> PnP -> DLT)
+# ============================================================================
 
-# Transparencia de puntos (0-1)
-ALPHA = 0.6
+# Focal inicial como fracción del ancho de imagen (f = FOCAL_INICIAL * ancho).
+# Se refina después con Bundle Adjustment.
+FOCAL_INICIAL = 1.0
 
-# Tamaño de marcadores en scatter plot
+# Ángulo de triangulación mínimo (grados) para aceptar un punto 3D.
+# Evita puntos con paralaje casi nulo (los que "se van al infinito").
+ANGULO_TRIANGULACION_MIN = 2.0
+
+# Error de reproyección máximo (px) para aceptar un punto/observación.
+ERROR_REPROYECCION_MAX = 4.0
+
+# PnP: mínimo de correspondencias 2D-3D e inliers para registrar una cámara.
+MIN_CORRESPONDENCIAS_PNP = 12
+MIN_INLIERS_PNP = 10
+PNP_UMBRAL_RANSAC = 4.0
+
+# ============================================================================
+# 5. BUNDLE ADJUSTMENT
+# ============================================================================
+
+USAR_BUNDLE_ADJUSTMENT = True
+
+# Cada cuántas cámaras registradas se hace un BA intermedio.
+BA_CADA_N_CAMARAS = 8
+
+# Refinar la focal en el BA final (auto-calibración).
+BA_REFINAR_FOCAL = True
+
+# Pérdida robusta (Huber) y su escala en píxeles.
+BA_LOSS = 'huber'
+BA_F_SCALE = 2.0
+
+# ============================================================================
+# 6. SALIDA Y VISUALIZACIÓN
+# ============================================================================
+
+OUTPUT_DIR = 'evidencias_tesis3'
+FIG_DPI = 200
 MARKER_SIZE = 2
-
-# Colormap para visualización
-# Opciones: 'viridis', 'plasma', 'inferno', 'magma', 'hot', 'cool'
 COLORMAP = 'viridis'
+GUARDAR_PLY = True
 
 # ============================================================================
-# LOGGING Y VERBOSIDAD
+# 7. MODELO DE MOVIMIENTO
 # ============================================================================
 
-# Nivel de logging
-# DEBUG: Máximo detalle
-# INFO: Información normal
-# WARNING: Solo advertencias y errores
-LOG_LEVEL = 'INFO'
+# 'circular': plataforma giratoria (cámara fija, objeto gira sobre un eje).
+#             Cada imagen tiene 1 grado de libertad (ángulo θ). Es el caso
+#             del dataset EPFL GIMS08.
+# 'general' : movimiento libre de cámara (6 grados de libertad por imagen),
+#             p.ej. fotos tomadas a mano alrededor del objeto.
+# 'auto'    : 'circular' para secuencias del EPFL, 'general' para el resto.
+MODELO_MOVIMIENTO = 'auto'
 
-# Mostrar estadísticas detalladas
-VERBOSE = True
+# Cámaras que se reconstruyen con el método general antes de ajustar el
+# modelo circular (cadena corta = poca deriva).
+CAMARAS_INICIALES_CIRCULAR = 10
 
-# ============================================================================
-# RUTAS POR DEFECTO
-# ============================================================================
+# Registro circular: ventana de búsqueda de θ alrededor de la predicción (°)
+VENTANA_BUSQUEDA_THETA = 3.0
+MIN_CORRESPONDENCIAS_CIRCULAR = 6
+MIN_INLIERS_CIRCULAR = 5
 
-# Directorio de salida para evidencias
-OUTPUT_DIR = 'evidencias'
+# Cierre de lazo: mínimo de inliers para aceptar que una imagen del final es
+# la misma vista que una del inicio.
+MIN_INLIERS_CIERRE = 20
 
-# Directorio de entrada por defecto (si no se especifica en línea de comandos)
-DEFAULT_INPUT_DIR = 'images'
+# Prior de velocidad angular constante de la plataforma (suavidad de θ_i).
+# Peso del residuo w·(θ_{i+1} - 2θ_i + θ_{i-1}) [px por grado]. 0 = desactivado.
+PESO_SUAVIDAD_GIRO = 2.0
 
-# ============================================================================
-# PROCESAMIENTO
-# ============================================================================
-
-# Crear directorio de salida automáticamente si no existe
-CREATE_OUTPUT_DIR = True
-
-# Máximo número de carpetas a procesar (0 = sin límite)
-MAX_FOLDERS = 0
-
-# Máximo de imágenes por carpeta (0 = sin límite)
-MAX_IMAGES_PER_FOLDER = 0
+# Refinamiento global del modelo circular: umbrales de reproyección (px)
+# sucesivos (de permisivo a estricto) para triangular + Bundle Adjustment.
+UMBRALES_REFINAMIENTO_CIRCULAR = (20.0, 8.0, 4.0)

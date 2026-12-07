@@ -1,258 +1,113 @@
-# Tesis II: Reconstrucción 3D a partir de Secuencias de Imágenes (360°) con SIFT
+# Tesis III: Reconstrucción 3D de 360° a partir de secuencias de imágenes con SIFT
 
-Reconstrucción tridimensional de objetos usando el algoritmo SIFT, triangulación y acumulación de poses en un sistema de coordenadas global. 
+Reconstrucción tridimensional de objetos con geometría multivista clásica: SIFT, Matriz Esencial,
+PnP, triangulación DLT y Bundle Adjustment. No usa redes neuronales; YOLO es opcional.
 
 **Dataset**: [EPFL GIMS08 - Multi-View Car Dataset](https://www.epfl.ch/labs/cvlab/data/data-pose-index-php/)
+(20 autos fotografiados sobre una plataforma giratoria, 75–170 imágenes por secuencia).
+
+> El diagnóstico completo de los problemas de Tesis II y sus soluciones está en
+> [`docs/PROBLEMAS_Y_SOLUCIONES_TESIS3.md`](docs/PROBLEMAS_Y_SOLUCIONES_TESIS3.md).
 
 ---
 
-## 🚀 Inicio Rápido
-
-### Opción 1: Script Principal (Recomendado)
+## Inicio rápido
 
 ```bash
-# Procesar todas las secuencias de imágenes
-python reconstruction_3d_main.py images/
+pip install -r requirements.txt          # numpy, opencv-python, scipy, matplotlib
 
-# O procesar el dataset EPFL
+# Todas las secuencias del dataset EPFL
 python reconstruction_3d_main.py datasets/epfl_gims08/epfl-gims08/tripod-seq
 
-# O procesar una secuencia individual
-python reconstruction_3d_main.py images/tripod_seq_01
+# Algunas secuencias
+python reconstruction_3d_main.py datasets/epfl_gims08/epfl-gims08/tripod-seq --secuencias 1 20
+
+# Carpeta con subcarpetas de imágenes (images/tripod_seq_XX/001.jpg ...)
+python reconstruction_3d_main.py images/
+
+# Secuencia propia (sin bbox ni Ground-Truth): modo de movimiento general
+python reconstruction_3d_main.py Img_prueba/Kirby
 ```
 
-**Salida**: 
-- `evidencias/<carpeta>/reconstruccion_3d_completa.png` - Nube 3D visualizada
-- `evidencias/<carpeta>/match_*.jpg` - Matches SIFT entre pares válidos
+### Salidas (`evidencias_tesis3/<secuencia>/`)
 
-### Opción 2: Con Ejemplos Interactivos
-
-```bash
-python run_examples.py
-```
-
-Menú interactivo para elegir qué procesar.
+| Archivo | Contenido |
+|---------|-----------|
+| `reconstruccion_3d.png` | Nube 3D con trayectoria de cámaras y vistas superior, lateral y frontal |
+| `trayectoria_vs_gt.png` | Ángulo de giro estimado contra el Ground-Truth y error por imagen |
+| `nube_puntos.ply` | Nube con colores (se abre en MeshLab o CloudCompare) |
+| `metricas.json` | Métricas de la secuencia |
+| `match_inicial_XXX_YYY.jpg` | Correspondencias del par inicial |
+| `../resumen_metricas.csv` | Métricas de todas las secuencias |
 
 ---
 
-## 📋 Pipeline Completo
+## Pipeline (Tesis III)
 
 ```
-Input (Imágenes secuenciales)
-    ↓
-[1] SIFT Detection & Matching
-    ↓
-[2] Pose Estimation (R, t)
-    ↓
-[3] Triangulation (Puntos 3D)
-    ↓
-[4] Global Accumulation (Sistema de coordenadas global)
-    ↓
-[5] Outlier Filtering
-    ↓
-Output (Nube 3D visualizada + Evidencias)
+Imágenes 360°
+  1. Máscara del objeto ............ bbox Ground-Truth (o YOLOv8n con --yolo)
+  2. SIFT ajustado + RootSIFT ...... contrastThreshold=0.02, edgeThreshold=15
+  3. Filtro de puntos estáticos .... elimina el fondo que no gira con el auto
+  4. Matching multi-vista .......... ratio de Lowe + verificación mutua + matriz F (RANSAC)
+  5. Tracks (Union-Find) ........... un punto físico seguido en muchas imágenes
+  6. Cierre de lazo ................ detecta cuántas imágenes tiene una vuelta (N)
+  7. Inicialización ................ Matriz Esencial + recoverPose + DLT (par con paralaje suficiente)
+  8. Cadena corta con PnP .......... 10 cámaras (solvePnPRansac + refinamiento LM)
+  9. Modelo de plataforma giratoria  X_cam = R_c · Rot(a, θ_i) · X + t_c  (1 grado de libertad por imagen)
+ 10. θ_i = ω·i, ω = 360°/N ......... + triangulación DLT multi-vista con filtros
+ 11. Bundle Adjustment global ...... θ_i, eje, cámara, focal y puntos (scipy, Jacobiano disperso)
+  -> Nube 3D cerrada + métricas contra Ground-Truth
 ```
+
+Para secuencias tomadas a mano (`--modelo general`, que es el valor por defecto fuera del EPFL) se usa
+SfM incremental con PnP en todas las cámaras, corrección por cierre de lazo y Bundle Adjustment general.
+
+### Opciones
+
+| Opción | Efecto |
+|--------|--------|
+| `--secuencias N ...` | Procesa solo esas secuencias del EPFL |
+| `--modelo auto/circular/general` | Modelo de movimiento (por defecto `auto`) |
+| `--sin-lazo` | Desactiva el cierre de lazo (ablación) |
+| `--sift-default` | SIFT con parámetros por defecto (ablación) |
+| `--sin-filtro-estaticos` | No elimina los puntos estáticos (ablación) |
+| `--sin-ba` | Sin Bundle Adjustment (ablación) |
+| `--focal F` | Focal inicial como fracción del ancho (por defecto 1.0) |
+| `--yolo` | Máscara con YOLOv8n cuando no hay bbox |
+| `--mostrar` | Abre las figuras |
+| `--salida DIR` | Carpeta de salida |
+
+Todos los parámetros están documentados en `config_reconstruction.py`.
 
 ---
 
-## 📁 Scripts Disponibles
+## Scripts auxiliares
 
-### 🎯 `reconstruction_3d_main.py` (PRINCIPAL)
-**Script definitivo que abarrea todo el pipeline.**
-
-- ✓ Detección SIFT de características
-- ✓ Matching con filtro de Lowe (ratio test)
-- ✓ Estimación de pose (matriz esencial + RANSAC)
-- ✓ Triangulación de puntos 3D
-- ✓ Validación de ángulo de rotación mínimo
-- ✓ Acumulación correcta en sistema global
-- ✓ Filtrado de outliers
-- ✓ Visualización 3D y guardado
-
-**Uso**:
-```bash
-python reconstruction_3d_main.py <input_path>
-```
-
-**Parámetros ajustables** (ver `config_reconstruction.py`):
-- `ANGULO_MINIMO`: 12.0° (ángulo de rotación requerido)
-- `LOWE_RATIO`: 0.70 (ratio para matching)
-- `FILTER_*_SCALE`: Umbrales de outliers
+| Script | Uso |
+|--------|-----|
+| `scripts/evaluar_baseline_tesis2.py <ruta> [--con-mascara]` | Mide el pipeline de Tesis II con las mismas métricas (comparación del Cap. 6) |
+| `scripts/demo_error_acumulacion.py` | Demuestra con datos sintéticos el error de la fórmula de acumulación de Tesis II |
+| `scripts/data_filtrer.py` | Organiza el dataset EPFL en carpetas por secuencia |
+| `scripts/apply_sift_images.py` | Visualiza matches SIFT entre pares |
+| `baseline_tesis2/` | Copia íntegra del pipeline de Tesis II (antes) |
+| `experiments_archive/` | Versiones anteriores (Tesis I/II, primera versión con PnP) |
 
 ---
 
-### 🔧 Scripts Utilitarios
+## Evolución del proyecto
 
-#### `data_filtrer.py`
-Organiza imágenes del dataset EPFL en carpetas por secuencia.
+| Fase | Alcance | Resultado |
+|------|---------|-----------|
+| Tesis I | 3 fotos, prueba de concepto | Triangulación básica |
+| Tesis II | Dataset EPFL, segmentación con YOLO / bbox Ground-Truth | Menos ruido, pero deformación tubular |
+| Tesis III | Corrección de la acumulación de poses, tracks, PnP, cierre de lazo, modelo circular, Bundle Adjustment | Vuelta cerrada en las 20 secuencias |
 
-```bash
-python data_filtrer.py <input_folder> <output_folder> jpg
-```
+## Referencias
 
-Ejemplo:
-```bash
-python data_filtrer.py raw_epfl_images/ images tripod
-```
-
----
-
-#### `apply_sift_images.py`
-Visualiza matches SIFT entre pares de imágenes.
-
-```bash
-python apply_sift_images.py <input_path> <output_path>
-```
-
----
-
-#### `run_examples.py`
-Script interactivo con ejemplos de uso.
-
-```bash
-python run_examples.py
-```
-
----
-
-## ⚙️ Configuración
-
-Edita `config_reconstruction.py` para ajustar parámetros:
-
-```python
-# Ángulo mínimo entre imágenes
-ANGULO_MINIMO = 12.0  # grados
-
-# Ratio de Lowe para matching
-LOWE_RATIO = 0.70
-
-# Filtros de outliers
-FILTER_X_SCALE = 2.0
-FILTER_Y_SCALE = 2.0
-FILTER_Z_SCALE = 5.0
-
-# Visualización
-FIG_SIZE = (14, 10)
-DPI = 300
-COLORMAP = 'viridis'
-```
-
----
-
-## 📊 Resultados
-
-Los resultados se guardan en `evidencias/`:
-
-```
-evidencias/
-├── tripod_seq_01/
-│   ├── reconstruccion_3d_completa.png    ← Nube 3D final
-│   ├── match_001_to_002.jpg
-│   ├── match_002_to_004.jpg
-│   └── ...
-├── tripod_seq_02/
-│   ├── reconstruccion_3d_completa.png
-│   └── ...
-└── ...
-```
-
----
-
-## 🔍 Algoritmo Detallado
-
-### 1. SIFT (Scale-Invariant Feature Transform)
-- Detecta puntos de interés invariantes a escala y rotación
-- Genera descriptores para cada punto
-
-### 2. Matching
-- Brute Force Matcher (BFMatcher)
-- Filtro Lowe's ratio test: `distancia(mejor) < 0.70 * distancia(segundo_mejor)`
-
-### 3. Pose Estimation
-- Calcula matriz esencial con RANSAC
-- Recupera rotación (R) y traslación (t)
-- Solo mantiene inliers según máscara RANSAC
-
-### 4. Triangulación
-- Genera coordenadas 3D a partir de puntos 2D en dos vistas
-- Matriz de proyección P1 = K @ [I | 0] (cámara 1)
-- Matriz de proyección P2 = K @ [R | t] (cámara 2)
-
-### 5. Acumulación Global
-```python
-# Transformar puntos al sistema global
-points_global = R_acc @ pts_3d + t_acc
-
-# Actualizar pose acumulada
-t_acc = t_acc + R_acc @ t
-R_acc = R_acc @ R
-```
-
-### 6. Validación de Ángulo
-- Evita procesar pares muy similares (bajo cambio de perspectiva)
-- Ángulo mínimo recomendado: 12°
-- Fórmula: `θ = arccos((trace(R) - 1) / 2)`
-
----
-
-## ✅ Requisitos
-
-```
-numpy
-opencv-python
-opencv-contrib-python
-matplotlib
-ultralytics  # (opcional, para YOLO)
-```
-
-Instala con:
-```bash
-pip install -r requirements.txt
-```
-
----
-
-## 📈 Evolución del Proyecto
-
-| Fase | Alcance | Estado |
-|------|---------|--------|
-| **Tesis I** | 3 fotos, concepto | ✓ Completado |
-| **Tesis II** | Dataset EPFL, generalización | ✓ En desarrollo |
-| **Pipeline** | SIFT → Pose → 3D → Global | ✓ Implementado |
-| **Validación** | Ángulo mínimo, filtros | ✓ Implementado |
-| **Testing** | Múltiples secuencias | ⏳ En progreso |
-
----
-
-## 🐛 Solución de Problemas
-
-### Problema: Nube 3D muy ruidosa
-**Solución**: Aumenta `ANGULO_MINIMO` en config (ej: 15-18°)
-
-### Problema: Muy pocos puntos 3D
-**Solución**: Disminuye `LOWE_RATIO` (ej: 0.65-0.70)
-
-### Problema: Proceso muy lento
-**Solución**: 
-- Reduce resolución de imágenes
-- Aumenta `ANGULO_MINIMO` para procesar menos pares
-
-### Problema: Outliers masivos
-**Solución**: Ajusta `FILTER_*_SCALE` en config
-
----
-
-## 📝 Notas
-
-- Matriz de calibración K calculada como: `focal_length = width`
-- Sistema de coordenadas: X (lateral), Y (altura), Z (profundidad)
-- Visualización: scatter plot coloreado por profundidad
-
----
-
-## 📚 Referencias
-
-- SIFT: [Lowe, D. G. (2004). Distinctive Image Features from Scale-Invariant Keypoints](https://www.cs.ubc.ca/~lowe/papers/ijcv04.pdf)
-- Epipolar Geometry: [Hartley & Zisserman - Multiple View Geometry](https://www.robots.ox.ac.uk/~vgg/book/)
-- EPFL Dataset: [Multi-View Car Dataset](https://www.epfl.ch/labs/cvlab/data/data-pose-index-php/)
-
+- Lowe (2004), *Distinctive Image Features from Scale-Invariant Keypoints*, IJCV.
+- Hartley y Zisserman (2004), *Multiple View Geometry in Computer Vision*.
+- Fitzgibbon, Cross y Zisserman (1998), *Automatic 3D Model Construction for Turn-Table Sequences*.
+- Triggs et al. (2000), *Bundle Adjustment — A Modern Synthesis*.
+- Schönberger y Frahm (2016), *Structure-from-Motion Revisited*.
+- Özuysal, Lepetit y Fua (2009), *Pose Estimation for Category Specific Multiview Object Localization* (dataset EPFL GIMS08).

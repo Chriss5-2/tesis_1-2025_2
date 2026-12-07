@@ -39,7 +39,7 @@ def main():
     # Opción 1: Dataset EPFL (dataset completo)
     print("\n[1] Procesar dataset EPFL completo (todas las secuencias)")
     print("    - Entrada: datasets/epfl_gims08/epfl-gims08/tripod-seq/")
-    print("    - Genera: evidencias/<secuencia>/reconstruccion_3d_completa.png")
+    print("    - Genera: evidencias_tesis3/<secuencia>/reconstruccion_3d.png")
     
     if input("\n¿Ejecutar? (s/n): ").lower() == 's':
         run_reconstruction(
@@ -50,7 +50,7 @@ def main():
     # Opción 2: Imágenes organizadas
     print("\n[2] Procesar carpeta de imágenes organizadas")
     print("    - Entrada: images/")
-    print("    - Genera: evidencias/<tripod_seq_XX>/reconstruccion_3d_completa.png")
+    print("    - Genera: evidencias_tesis3/<tripod_seq_XX>/reconstruccion_3d.png")
     
     if input("\n¿Ejecutar? (s/n): ").lower() == 's':
         run_reconstruction(
@@ -61,7 +61,7 @@ def main():
     # Opción 3: Una sola secuencia (testing)
     print("\n[3] Procesar una única secuencia (testing rápido)")
     print("    - Entrada: images/tripod_seq_01/")
-    print("    - Genera: evidencias/tripod_seq_01/reconstruccion_3d_completa.png")
+    print("    - Genera: evidencias_tesis3/tripod_seq_01/reconstruccion_3d.png")
     
     if input("\n¿Ejecutar? (s/n): ").lower() == 's':
         run_reconstruction(
