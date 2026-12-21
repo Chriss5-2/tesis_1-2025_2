@@ -41,6 +41,7 @@ def main():
     required = [
         ('numpy', 'numpy'),
         ('OpenCV', 'cv2'),
+        ('SciPy', 'scipy'),
         ('matplotlib', 'matplotlib'),
     ]
     
